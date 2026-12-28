@@ -590,6 +590,8 @@ main,#arena,#tip{will-change:transform}
 .due{justify-self:end;display:flex;align-items:center;gap:14px}#end{white-space:nowrap;flex:none}#top{grid-template-columns:auto 1fr auto}#top h1{justify-self:center}#day{min-width:270px;justify-content:flex-end}
 /* Short messages lie over the bottom of the map until your next step; clicks go through them. */
 #box:not(.popup):not(.shop){position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:3;width:max-content;max-width:min(560px,calc(100% - 60px));padding:4px 12px;text-align:center;pointer-events:none;animation:tipin .2s}#box:not(.popup):not(.shop) p{margin:2px 0}#box:not(.popup):empty{display:none}
+/* What the arrow keys have chosen: a bright frame, and in shops the whole card lights up. */
+.picked,#box.popup button.picked,#box.shop button.picked,.slots .it.picked{clip-path:none!important;outline:4px solid #fff0a0!important;outline-offset:0!important;filter:brightness(1.25)}#box.shop .ware:has(.picked){filter:brightness(1.25);outline:2px solid #fff0a0}
 </style></head><body><main>
 <header id="top"><div class="menu"><button id="new">New game</button><button id="recipes">📖 Recipes</button></div><h1>Edge of the Abyss</h1><div class="due"><div id="day" aria-live="polite"></div><button id="end">Face the demon</button></div></header>
 <div class="left"><div id="stats" aria-live="polite"></div>
@@ -1353,7 +1355,24 @@ function rowOf(items,onMove,l="inv",slots=slotsNow()){
   r.append(e)}
  queueMicrotask(()=>trimNames(r));return r;
 }
-const refocus=(root,item)=>[...root.querySelectorAll("button.it")].find(e=>e.item===item)?.focus();
+const refocus=(root,item)=>aim([...root.querySelectorAll("button.it")].find(e=>e.item===item));
+// ---- Choosing with the arrow keys. choices lists what can be chosen right now, aim puts the bright frame (picked) on one of them. ----
+function choices(){
+ const on=(root,what)=>root?[...root.querySelectorAll(what)].filter(e=>!e.disabled&&e.getClientRects().length):[],mine="button.it,button.merge"+(sel?",button.empty":""),A=$("arena");
+ if(!A.hidden)return $("ending")?on($("ending"),"button"):shiftSpeed?[]:[...on($("ctl"),"button"),...on(A,mine)];
+ return g.busy?[...on($("box"),"button"),...($("box").className==="shop"?on($("mine"),mine):[])]:[];
+}
+const mark=e=>{document.querySelectorAll(".picked").forEach(x=>x!==e&&x.classList.remove("picked"));e.classList.add("picked")};
+function aim(e){if(!e)return;e.focus();if(choices().includes(e))mark(e)}
+// The nearest choice in the direction of the key. In a popup it goes round from the last to the first.
+function steer(dx,dy){
+ const all=choices(),cur=all.find(e=>e===document.activeElement)||all.find(e=>e.classList.contains("picked"));if(!all.length)return;if(!cur)return aim(all[0]);
+ const box=e=>{const q=e.getBoundingClientRect();return dx?[q.left,q.right,q.top,q.bottom]:[q.top,q.bottom,q.left,q.right]},[a,b,c,d]=box(cur),way=dx||dy;let best=null;
+ for(const e of all){if(e===cur)continue;const [p,q,u,v]=box(e),ahead=way*((p+q)-(a+b))/2;if(ahead<=4)continue;
+  const cost=ahead+3*Math.max(0,u-d,c-v)+.2*Math.abs((u+v)-(c+d))/2;if(!best||cost<best[0])best=[cost,e]}
+ if(best)aim(best[1]);else if($("box").classList.contains("popup")||$("ending"))aim(all[(all.indexOf(cur)+way+all.length)%all.length]);
+}
+addEventListener("focusin",e=>{if(choices().includes(e.target))mark(e.target)});
 
 // Shows both sides, lets the player rearrange, plays the fight, then calls done(win).
 function arena(foe,done,caught){$("box").querySelector(".rise")?.remove();
@@ -1442,15 +1461,15 @@ function arena(foe,done,caught){$("box").querySelector(".rise")?.remove();
    ${o?.dmg?`<p>${win?"Most damage in this fight":"What hurt you most"}: <b>${best}</b>, ${o.dmg} damage.</p>`:""}</section>${summary()}<div class="row2"></div></div>`;
   p.querySelectorAll(".worn>span").forEach((e,k)=>e.tip=()=>itemTip(g.inv,k));p.querySelectorAll(".learned>span").forEach((e,k)=>e.tip=()=>skillTip(g.skills[k]));
   const add=(t,fn,cls="")=>{const b=document.createElement("button");b.textContent=t;b.className=cls;b.onclick=fn;p.querySelector(".row2").append(b);return b};
-  const again=add("New game",()=>start(),"main");add("Look at the battle",()=>{p.remove();ctl.querySelector("button").focus()});
-  setTimeout(()=>{if(A.contains(ctl)&&!A.hidden){hideTip();A.append(p);if(win)homecoming(p.querySelector(".rise"),foe.trophy);else defeat(p.querySelector(".rise"),foe,g.land[g.pos],foe===g.boss);again.focus()}},f.win&&!calm?2900:900)};
+  const again=add("New game",()=>start(),"main");add("Look at the battle",()=>{p.remove();aim(ctl.querySelector("button"))});
+  setTimeout(()=>{if(A.contains(ctl)&&!A.hidden){hideTip();A.append(p);if(win)homecoming(p.querySelector(".rise"),foe.trophy);else defeat(p.querySelector(".rise"),foe,g.land[g.pos],foe===g.boss);aim(again)}},f.win&&!calm?2900:900)};
  const finish=()=>{clearInterval(timer);shiftSpeed=null;fly.replaceChildren();flights.clear();paint();time();const falls=f.win&&!calm&&(foe===g.boss?FALL:foe.guard&&DEPART[foe.icon]);if(falls)perform($("stage"),duel,falls,true);else faceOf(f.win?1:0).classList.add("beaten");g.hp=Math.max(0,f.sides[0].hp);
   if(f.win){won(foe);if(foe===g.boss)g.run.demons.push(foe);else g.run.beaten++}
   for(const [n,o] of Object.entries(f.sides[0].totals))if(o.dmg)g.run.dmg[n]=(g.run.dmg[n]||0)+o.dmg;
   const text=`${f.win?"You beat":"You lost to"} ${nameOf(foe)} in ${(f.t/10).toFixed(1)} seconds.`;tell(text,f.win?"won":"lost");
   $("battle").innerHTML=`<b>${text}</b>`+f.sides.map(s=>`<table>${`<tr><td><b>${s.n}</b></td><td></td></tr>`+Object.entries(s.totals).sort((a,b)=>b[1].dmg-a[1].dmg).map(([n,o])=>`<tr><td>${n}</td><td>${[o.dmg&&`${o.dmg} damage`,o.shield&&`${o.shield} shield`,o.heal&&`${o.heal} healed`].filter(Boolean).join(", ")}</td></tr>`).join("")}</table>`).join("");
   ctl.replaceChildren();if(!f.win||foe===g.boss&&g.day>=DATA.days)return ending();
-  btn("Continue",()=>{hideTip();A.hidden=true;main.inert=false;g.busy=false;done(f.win)}).focus()};
+  aim(btn("Continue",()=>{hideTip();A.hidden=true;main.inert=false;g.busy=false;done(f.win)}))};
  let past=[],beat=0,start0;
  const tick=()=>{if(!f.over){const ev=stepFight(f);past.push({ev,view:now()});fire(ev)}
   const seen=past[++beat-FLIGHT-1];if(seen){land(seen.ev);paint(seen.view)}else paint(start0);time();
@@ -1464,7 +1483,7 @@ function arena(foe,done,caught){$("box").querySelector(".rise")?.remove();
  let arrival=null;const begin=()=>{arrival?.();sel=null;rows();speed=speed||SPEED;
   shiftSpeed=d=>{const v=SPEEDS[SPEEDS.indexOf(speed)+d];if(v!==undefined)setSpeed(v)};meBox.querySelector(".r").replaceChildren(rowOf(g.inv));meBox.querySelector(".bag").replaceChildren();start0=now();controls();time();run()};
  // Only the boss and the guardians wait for you to get ready; other fights start at once.
- if(foe===g.boss||foe.guard){btn("Fight",begin).focus();if(ARRIVE[foe.icon]&&foe.guard&&!calm)arrival=perform($("stage"),duel,ARRIVE[foe.icon])}else begin();
+ if(foe===g.boss||foe.guard){aim(btn("Fight",begin));if(ARRIVE[foe.icon]&&foe.guard&&!calm)arrival=perform($("stage"),duel,ARRIVE[foe.icon])}else begin();
 }
 // The whole run in one look: shown beside the result when it ends.
 const DMGICON={Burn:"🔥",Poison:"🟣",Thorns:"🌵"};
@@ -1578,7 +1597,7 @@ function say(html,choices=[],here=false){passing=null;let wide=null; // the scen
  for(const [label,fn] of choices){const b=document.createElement("button");b.innerHTML=label;b.onclick=fn;b.disabled=!fn;$("box").append(b)}
  $("box").className=here?"popup demon":wide?"popup dawn":g.busy?"popup":"";if(wide)passable(()=>say(""));if(wide)wide($("box").querySelector(".rise"),g.land[g.pos]);if(here)entrance($("box").querySelector("canvas"),g.boss,g.land[g.pos]);
  draw();
- const first=$("box").querySelector("button:enabled");if(first)first.focus();
+ aim($("box").querySelector("button:enabled"));
 }
 // ---- Artwork. Items and skills are 24 x 24 pixels on one sheet (--sheet in the styles), 20 to a row, in the order of this list. ----
 const ART={},TENTS={},SHEET=[20,16],ICONS=`Worldsplitter|Staff of fire and ice|Dragonscale shield|Crown of the first king|Hourglass of ages|Phoenix plume|Blowpipe|Serpent’s breath|Venom gland|Rotting sickle|Viper oil|Toad skin|Rotten apple|Scorpion tail|Snake charmer’s flute|Duelist’s blade|Lone star|Warlord’s banner|Rainbow crystal|Archmage’s robe|Armoured fist|Empty sheath|Giant’s belt|Pixie dust|Standard bearer|Anchor stone|Heart of the bull|Tax ledger|Hungry sword|Trophy necklace|Dragon egg|Old map|Piggy bank|Beggar’s bowl|Merchant’s seal|Snowflake|Practice dummy|Fire dragon|Icicle|Battle horn|Hero’s shield|Vampire’s plate|Oil jar|Mirror|Igloo|Frozen flame|Desperate prayer|Cornered wolf|Guardian charm|Beehive|Sleeping giant|Soul axe|Beast’s ring|Glutton’s ring|Black lantern|Miser’s crown|Bone idol|Infernal blade|Blood drinker|Windrunner bow|Thunder rod|Assassin’s fang|Headsman’s axe|Staff of steam|Frozen buckler|Hedge knight’s armour|Paladin’s oath|Angel’s tears|Twin daggers|Halberd|Shield bash|Berserker’s axe|Vampire fangs|Chain lightning|Frozen tome|Blood altar|Prayer beads|Smith’s belt|Thorn crown|Boiling flask|Ice pick|Black ice|Steam kettle|Aurora stone|Ice hammer|Avalanche|Winter crown|Frost bomb|Snowman|Cold steel|Meteor|Dry tinder|Bellows|Phoenix ash|Thunder hammer|Lightning javelin|Storm cloak|Thunder drum|Weather vane|Static gloves|Glacier maul|Endless winter|Hellfire|Forge blade|Tempest|Storm bow|Widow’s kiss|Black lotus|Plague bell|Plague mask|Reaver’s axe|Blood moon|Crimson horn|Heart in a jar|Judge’s hammer|Halo|Angel’s harp|Golden censer|Plague reaper|Deadly miasma|Crimson pact|Thirsting knives|Dawnbringer|Archangel’s staff|Rime bell|Pyre|Fire dancer’s sash|Ash blade|Rat catcher’s pipe|Leech jar|Sun shield|Moon shield|Iron oath|Dragon’s breath|Penitent’s whip|Martyr’s thorn|Blood bowl|Prism|Executioner’s notch|Belt of knives|War drum|Rune circle|Prayer wheel|Frost clock|Rosary of ash|Clockwork beetle|Church bell|Short sword|Great axe|Dagger|Binding chain|Spiked gauntlet|Knight’s shield|Wooden buckler|Bramble cloak|Leather armour|Healing potion|Poison toadstool|Fire rune|Swift boots|Phoenix feather|Imp’s heart|Hound’s jawbone|Fly demon’s wings|Heart of ice|Vial of demon blood|Storm crown|The iron crown|The spider’s fang|The eye of hunger|Moon amulet|War hammer|Spear|Short bow|Magic wand|Hunting bow|Flaming sword|Throwing knives|Morning star|Frost wand|Ice lance|Fire wand|Fireball|Ember orb|Lightning wand|Storm staff|Plague scroll|Healing staff|Ward scroll|Blood pact|Arcane missiles|Whetstone|Grimoire|Mana crystal|Wizard hat|Blood chalice|Frost crystal|Snow globe|Ember ring|Storm stone|Serpent ring|Angel wing|Viper blade|Hag’s cauldron|Crocodile armour|Witch’s curse|Frost axe|Ice shield|Bear pelt|Blizzard scroll|Scimitar|Sun lantern|Hourglass|Dragon coal|Blood sword|Bone scythe|Raven skull|Heartwood|Crude axe|Hide shield|Claws|Savage bite|Rotten fists|Foul breath|Ember claws|Crushing jaws|Rattling charge|Filthy sting|Buzzing wings|Frozen claws|Deep freeze|Draining bite|Razor wings|Lightning lash|Thunderclap|Infernal shield|Crushing fist|Ground slam|Piercing leg|Sticky web|Venom fang|Devour|Blood feast|Soul drain|Quick hands|Thick skin|On guard|Fire in the blood|Bristling|Last stand|Ambush|Sword arm|Spellcraft|Blood hunger|First strike|Deep pockets|Haggler|Pathfinder|Death roll|Tail lash|Venom bite|Tight coils|Hex|Bone staff|Foul brew|Mauling paws|Thick hide|Talons|Icy gust|Frozen touch|Ice veil|Pincers|Stinger|Tearing beak|Dive|Choking wraps|Ancient curse|Crushing roots|Black bark|Fangs|Blood drain|Blood kiss|Rapier|Snapping head|Second head|Venom spit|Regrowing neck|Third head|Great tusks|Trample|Frozen hide|Gaping maw|Sand blast|Scorching sand|Burrow|Soul bolt|Life drain|Wall of bones|Hidden soul|Frost pike|Bloodletters|Arcane storm|Firebomb|Battering shield|Sacred ward|Witch’s brew|Book of wonders`.split("|");
@@ -1605,7 +1624,7 @@ function draw(){
  $("day").tip=()=>card("k-place","👣",`Day ${g.day} of ${DATA.days}`,g.day<DATA.days?"A demon comes when it ends":"The last demon comes when it ends",`<p>${g.steps<=0?"The day is over.":night?"It is night: you see less, and the dead hunt you.":`Night falls in ${g.steps-nightLength()} steps.`}</p>`);
  $("stats").innerHTML=`<div class="fighter"><div class="face">${HERO}</div><div><h3>Village hero</h3><div class="life"><i style="width:${100*g.hp/max}%"></i><b>🤍 ${g.hp} / ${max}</b></div>${skillRow()}</div></div>
  ${stats(mySide(),[["🧳 Slots",`${used(g.inv)}/${slotsNow()}`],["🪙 Coins",g.gold]])}`;skillTips($("stats"));
- const moved=(msg,item)=>{if($("box").className==="shop")g.redo();else draw();if(msg)$("mine").querySelector("small").textContent=msg;refocus($("mine"),item)},edit=g.over?undefined:moved;
+ const moved=(msg,item)=>{if($("box").className==="shop")g.redo();else draw();if(msg)$("mine").querySelector("small").textContent=msg;const b=sel&&$("sell")?.querySelector("button");if(b)aim(b);else refocus($("mine"),item)},edit=g.over?undefined:moved;
  $("mine").innerHTML='<div><small aria-live="polite">Equipment: click an item, then a spot</small></div><div><small>Stash: not used in fights</small></div>';
  $("mine").children[0].append(rowOf(g.inv,edit));$("mine").children[1].append(rowOf(g.bag,edit,"bag",DATA.bag));
  measure();
@@ -1731,13 +1750,13 @@ function cardScreen({icon,name,text,list,price=()=>0,pay=()=>{},leave,empty="",r
   <div class="deal">${sell?'<div id="sell"></div>':""}${reroll?`<button id="reroll"${g.gold<rerollCost()?" disabled":""}>${rerollCost()?`Reroll 🪙 ${DATA.reroll}`:"Reroll for free"}</button>`:""}<button id="leave">${leave}</button></div>`;
  if(work)atWork(box.querySelector(".till canvas"),work,g.land[g.pos]);
  box.querySelectorAll(".ware").forEach((e,k)=>{const m=becomes(list[k]),x=e.querySelector(".meld");if(x)x.tip=()=>itemTip([m.it],0,true,`${m.with.n} and ${list[k].n.toLowerCase()} become:`)});
- box.querySelectorAll(".ware .lock").forEach((b,k)=>b.onclick=()=>{lock(list[k].base);$("box").querySelectorAll(".ware .lock")[k]?.focus()});
+ box.querySelectorAll(".ware .lock").forEach((b,k)=>b.onclick=()=>{lock(list[k].base);aim($("box").querySelectorAll(".ware .lock")[k])});
  box.querySelectorAll(".ware .take").forEach((b,k)=>b.onclick=()=>take(list[k],[],html=>pay(list[k],html),redo));
  box.querySelectorAll(".tabs button").forEach((b,k)=>b.onclick=tabs[k].go);
  $("leave").onclick=()=>{sel=null;left()};
- if(reroll)$("reroll").onclick=reroll;
+ if(reroll)$("reroll").onclick=()=>{reroll();const b=$("reroll");if(b&&!b.disabled)aim(b)};
  if(sell)sellSpot(sell);
- draw();(box.querySelector(".ware .take:enabled")||$("leave")).focus();
+ draw();aim(box.querySelector(".ware .take:enabled")||$("leave"));
 }
 // Selling: click an item of yours and then the button here, or drag it onto this spot.
 function sellSpot(sell){
@@ -1878,7 +1897,7 @@ function learn(html,list=lessons()){
  box.innerHTML=`<div class="till"><span>${HERO}</span><div><h2>What the fight taught you</h2><div class="said"><p>Choose one skill. It lasts the whole journey and takes no slot.</p></div></div><b>🪙 ${g.gold}</b></div>
   <div class="wares lessons">${list.map(k=>`<article class="ware relic"><header><span>${SKILLART[k.n]}</span><div><b>${k.n}</b><small>Skill</small></div></header><p>${k.t}</p><button>Learn this</button></article>`).join("")}</div>`;
  box.querySelectorAll(".ware button").forEach((b,k)=>b.onclick=()=>{const x=list[k];g.skills.push(x);done(`<p>You learned <b>${x.n}</b>. ${x.t}</p>`)});
- draw();box.querySelector(".ware button").focus();
+ draw();aim(box.querySelector(".ware button"));
 }
 $("end").onclick=()=>{
  say("<p>Call the demon out now? You lose the steps that are left of this day.</p>",[["Call the demon",()=>say(`<p>You call, and the abyss answers. The ground splits, and <b>${nameOf(g.boss)}</b> climbs out.</p>`,[["Face the demon",face]],true)],["Not yet",()=>say("")]]);
@@ -1903,13 +1922,19 @@ function openBook(){
  e.onclick=v=>{if(v.target===e)closeBook()};e.querySelector("header button").onclick=closeBook;document.body.append(e);e.querySelector("header button").focus();
 }
 $("recipes").onclick=openBook;
+let pressed=""; // the key that was pressed, not just held, on this screen
 addEventListener("keydown",e=>{
  if($("book")){if(e.key==="Escape")closeBook();return}
- if(!$("arena").hidden){const d={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];if(d&&shiftSpeed){e.preventDefault();shiftSpeed(d)}return}
- const way={ArrowUp:-W,ArrowDown:W,ArrowLeft:-1,ArrowRight:1}[e.key];
- if(passing&&way){e.preventDefault();if(!e.repeat&&performance.now()-passedAt>400)move(g.pos+way);return}
- if(g.busy){const step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];if(!step)return;e.preventDefault();
-  const b=[...$("box").querySelectorAll("button:enabled")],k=b.indexOf(document.activeElement);b[(k+step+b.length)%b.length].focus();return}
+ const to={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key],fighting=!$("arena").hidden;
+ if(fighting&&shiftSpeed){if(to){e.preventDefault();shiftSpeed(to[0]-to[1])}return}
+ if(fighting||g.busy){
+  if(to&&passing&&!fighting){e.preventDefault();if(!e.repeat&&performance.now()-passedAt>400)move(g.pos+to[0]+W*to[1]);return}
+  // A key you still hold down from walking or from the last screen does nothing here.
+  if(!e.repeat)pressed=e.key;else if(pressed!==e.key){if(to||e.key==="Enter"||e.key===" ")e.preventDefault();return}
+  if(to){e.preventDefault();steer(...to)}
+  else if(e.key==="Enter"||e.key===" "){if(e.repeat)return e.preventDefault();const b=document.querySelector(".picked");if(document.activeElement===document.body&&choices().includes(b)){e.preventDefault();b.click()}}
+  return}
+ pressed="";
  const d={ArrowUp:-W,ArrowDown:W,ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();move(g.pos+d)}});
 // ---- Pixel map. One canvas draws the world in 16 x 16 tiles; invisible buttons on top take the clicks and show the popups. ----
 // rows = the least number of squares shown from top to bottom (tiles are enlarged as far as that allows), glide = ms for one step.
